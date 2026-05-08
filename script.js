@@ -182,6 +182,13 @@ document.addEventListener('DOMContentLoaded', () => {
         'nuts': 'images/5.png'
     };
 
+    (function preloadCategoryImages() {
+        Object.values(categoryIcons).forEach((src) => {
+            const img = new Image();
+            img.src = src;
+        });
+    })();
+
     function updateIndicator(activeItem) {
         if (!activeItem) return;
         indicator.style.width = `${activeItem.offsetWidth}px`;
@@ -194,7 +201,7 @@ document.addEventListener('DOMContentLoaded', () => {
         div.innerHTML = `
             <div class="card-image-area">
                 <div class="category-placeholder-img">
-                    <img src="${categoryIcons[currentCategory]}" alt="Category">
+                    <img src="${categoryIcons[currentCategory]}" alt="" width="180" height="180" decoding="sync" loading="eager" fetchpriority="${state === 'back' ? 'low' : 'high'}">
                 </div>
             </div>
             <div class="card-footer">
@@ -249,13 +256,7 @@ document.addEventListener('DOMContentLoaded', () => {
         
         currentIndex = (currentIndex + 1) % items.length;
         const nextBackCard = createCardElement(items[(currentIndex + 1) % items.length], 'back');
-        nextBackCard.style.opacity = '0';
         cardStage.appendChild(nextBackCard);
-        requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-                nextBackCard.style.opacity = '0.95';
-            });
-        });
     }
 
     function movePrev() {
@@ -390,18 +391,42 @@ document.addEventListener('DOMContentLoaded', () => {
         setTimeout(() => { introScene.style.display = 'none'; }, 1500);
     }
 
-    // Detect Swipe Up on Intro
+    // Detect swipe up anywhere on intro (capture: true so GIF/images never eat the gesture)
     let introStartY = 0;
-    introScene.addEventListener('touchstart', e => {
-        introStartY = e.touches[0].clientY;
-    }, { passive: true });
+    let introStartX = 0;
+    let introStartT = 0;
+    let introTouchId = null;
 
-    introScene.addEventListener('touchend', e => {
-        const diffY = introStartY - e.changedTouches[0].clientY;
-        if (diffY > 50) { // Upward swipe
-            exitIntro();
-        }
-    }, { passive: true });
+    function onIntroTouchStart(e) {
+        if (introScene.classList.contains('intro-slide-up')) return;
+        if (e.targetTouches.length !== 1) return;
+        const t = e.targetTouches[0];
+        introTouchId = t.identifier;
+        introStartY = t.clientY;
+        introStartX = t.clientX;
+        introStartT = performance.now();
+    }
+
+    function onIntroTouchEnd(e) {
+        if (introScene.classList.contains('intro-slide-up')) return;
+        const t = Array.from(e.changedTouches).find((c) => c.identifier === introTouchId);
+        if (!t) return;
+        introTouchId = null;
+        const dy = introStartY - t.clientY;
+        const dx = t.clientX - introStartX;
+        const dt = Math.max(performance.now() - introStartT, 1);
+        const vy = Math.abs(dy) / dt;
+        const verticalOk = Math.abs(dy) >= Math.abs(dx) * 1.05;
+        const distanceOk = Math.abs(dy) > 30;
+        const flickOk = Math.abs(dy) > 14 && vy > 0.32;
+        if (!verticalOk) return;
+        if (!distanceOk && !flickOk) return;
+        if (dy > 0) exitIntro();
+    }
+
+    introScene.addEventListener('touchstart', onIntroTouchStart, { passive: true, capture: true });
+    introScene.addEventListener('touchend', onIntroTouchEnd, { passive: true, capture: true });
+    introScene.addEventListener('touchcancel', () => { introTouchId = null; }, { passive: true, capture: true });
 
     // Also exit on click for desktop users
     introScene.addEventListener('click', exitIntro);
